@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Queens — Logic Mini Game</title>
-  <meta name="description" content="Queens — a LinkedIn-inspired logic mini game with unique puzzles." />
+  <meta name="description" content="Queens — a LinkedIn-inspired logic mini game with shareable seeds." />
   <style>
     :root{
       --bg: #0b0f17;
@@ -223,8 +223,8 @@
   <div class="container">
     <div class="top">
       <div class="brand">
-        <h1 class="title">Queens <span class="pill">Unique Puzzle</span></h1>
-        <p class="subtitle">點一下放 <b>X</b>、點兩下放 <b>👑</b>、再點清空。棋盤全為色塊（無灰格）。</p>
+        <h1 class="title">Queens <span class="pill">No Grey • Seed</span></h1>
+        <p class="subtitle">點一下放 <b>X</b>、點兩下放 <b>👑</b>、再點清空。全棋盤皆為色塊。</p>
       </div>
       <div class="split">
         <button class="btn ghost" id="shareBtn" title="複製同一題的連結">Share</button>
@@ -237,7 +237,7 @@
         <div class="cardHeader">
           <div class="left">
             <h2>Play</h2>
-            <p>每題保證唯一解。紅框只在真正違規時出現。</p>
+            <p id="hintLine">生成會優先找唯一解；找不到時仍可玩（可再按 New）。</p>
           </div>
           <div class="split">
             <select id="size">
@@ -260,6 +260,7 @@
           <span class="badge"><span class="dot" id="statusDot"></span><span id="statusText">-</span></span>
           <span class="badge">👑 <span id="qCount">0</span>/<span id="n">8</span></span>
           <span class="badge">Seed <span class="mono" id="seedText">-</span></span>
+          <span class="badge">Uniq <span class="mono" id="uniqText">-</span></span>
         </div>
 
         <div class="boardWrap">
@@ -292,6 +293,7 @@
 
 <script>
 (() => {
+  /* ---------- RNG ---------- */
   function mulberry32(a) {
     return function() {
       let t = a += 0x6D2B79F5;
@@ -310,6 +312,7 @@
   }
   function isAdj(r1,c1,r2,c2){ return Math.abs(r1-r2)<=1 && Math.abs(c1-c2)<=1; }
 
+  /* ---------- DOM ---------- */
   const boardEl = document.getElementById('board');
   const sizeSel = document.getElementById('size');
   const newBtn = document.getElementById('newBtn');
@@ -324,21 +327,25 @@
   const qCountEl = document.getElementById('qCount');
   const nEl = document.getElementById('n');
   const seedText = document.getElementById('seedText');
+  const uniqText = document.getElementById('uniqText');
   const posText = document.getElementById('posText');
+  const hintLine = document.getElementById('hintLine');
 
   const toastEl = document.getElementById('toast');
   const confettiEl = document.getElementById('confetti');
 
+  /* ---------- State ---------- */
   let N = 8;
   let seed = 0;
   let rng = Math.random;
 
-  let regionGrid = [];    // 0..N-1 (no grey)
+  let regionGrid = [];    // 0..N-1 everywhere
   let cellState = [];     // 0 empty, 1 X, 2 Queen
   let cells = [];
   let regionColors = [];
-  let solution = [];
+  let solution = [];      // solution[r] = c
 
+  /* ---------- UI helpers ---------- */
   function toast(msg){
     toastEl.textContent = msg;
     toastEl.classList.add('show');
@@ -350,6 +357,19 @@
     statusDot.classList.remove('ok','bad');
     if (kind === 'ok') statusDot.classList.add('ok');
     else if (kind === 'bad') statusDot.classList.add('bad');
+  }
+  function confetti(){
+    confettiEl.innerHTML='';
+    const colors = ['#60a5fa','#34d399','#fbbf24','#f472b6','#a78bfa','#fb7185'];
+    for(let i=0;i<24;i++){
+      const p=document.createElement('i');
+      p.style.left = (Math.random()*100)+'vw';
+      p.style.top = (-10 - Math.random()*20)+'px';
+      p.style.background = colors[Math.floor(Math.random()*colors.length)];
+      p.style.animationDelay = (Math.random()*120)+'ms';
+      confettiEl.appendChild(p);
+    }
+    window.setTimeout(()=>confettiEl.innerHTML='', 1200);
   }
 
   function initCellState(){
@@ -366,6 +386,7 @@
     return out;
   }
 
+  /* ---------- Generate a base solution (one queen per row/col, no adjacency) ---------- */
   function genBaseSolutionOnlyNoAdj(){
     const state = Array(N).fill(-1);
     const usedCols = new Set();
@@ -375,12 +396,14 @@
       const cols = shuffle(rng, Array.from({length:N},(_,i)=>i));
       for(const col of cols){
         if(usedCols.has(col)) continue;
+
         let ok=true;
         for(let r=0;r<row;r++){
           const c = state[r];
           if(isAdj(r,c,row,col)){ ok=false; break; }
         }
         if(!ok) continue;
+
         state[row]=col;
         usedCols.add(col);
         if(backtrack(row+1)) return true;
@@ -390,7 +413,7 @@
       return false;
     }
 
-    for(let tries=0; tries<360; tries++){
+    for(let tries=0; tries<420; tries++){
       usedCols.clear();
       state.fill(-1);
       if(backtrack(0)) return state.slice();
@@ -398,131 +421,136 @@
     return null;
   }
 
-  // ✅ 全填滿、無灰格：仍然只有 N 個區域，且「偶爾」有 0~2 個小區域（2~3 格）
-  function buildSparseRegionsFromSolution(sol){
-    function buildSparseRegionsFromSolution(sol){
-  const grid = Array.from({length:N}, ()=>Array(N).fill(-1));
+  /* ---------- Regions: always full board (no grey) ---------- */
+  function buildFullRegionsFromSolution(sol){
+    // Multi-source flood fill. Always fills whole board.
+    const grid = Array.from({length:N}, ()=>Array(N).fill(-1));
 
-  // ---- sizes 總和 = N*N，且偶爾 0~2 個小區域(2~3格) ----
-  const sizes = Array(N).fill(0);
-  const ids = shuffle(rng, Array.from({length:N},(_,i)=>i));
-
-  const smallCount = randInt(rng, 0, 3); // 0~2
-  let smallSum = 0;
-  for(let i=0;i<smallCount;i++){
-    const id = ids[i];
-    sizes[id] = (rng() < 0.5) ? 2 : 3;
-    smallSum += sizes[id];
-  }
-
-  const remainRegions = N - smallCount;
-  let remainingCells = N*N - smallSum;
-
-  const base = Math.floor(remainingCells / remainRegions);
-  let extra = remainingCells - base * remainRegions;
-
-  for(let i=smallCount;i<N;i++){
-    const id = ids[i];
-    sizes[id] = base + (extra > 0 ? 1 : 0);
-    if(extra > 0) extra--;
-  }
-
-  // ---- seed：每個區域先放解答格 ----
-  for(let reg=0; reg<N; reg++){
-    grid[reg][sol[reg]] = reg;
-  }
-
-  // ---- frontier ----
-  const fronts = Array.from({length:N}, ()=>[]);
-  function addNeighbors(reg,r,c){
-    const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
-    for(const [dr,dc] of dirs){
-      const nr=r+dr, nc=c+dc;
-      if(nr<0||nr>=N||nc<0||nc>=N) continue;
-      if(grid[nr][nc]!==-1) continue;
-      fronts[reg].push([nr,nc]);
-    }
-  }
-  for(let reg=0; reg<N; reg++) addNeighbors(reg, reg, sol[reg]);
-
-  const cur = Array(N).fill(1);
-  const total = N*N;
-
-  function assignedCount(){
-    let cnt=0;
-    for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]!==-1) cnt++;
-    return cnt;
-  }
-
-  // ✅ 關鍵修正 1：先保護小區塊（至少先長 1 格），避免被大區塊封死
-  for(let pass=0; pass<2; pass++){
+    // seed at (row, sol[row]) as region id = row (guarantees each region has the queen cell)
     for(let reg=0; reg<N; reg++){
-      if(cur[reg] >= sizes[reg]) continue;
-      if(sizes[reg] <= 3){ // 小區塊
-        let chosen=null;
-        for(let t=0; t<30 && fronts[reg].length; t++){
-          const idx = randInt(rng,0,fronts[reg].length);
-          const [r,c]=fronts[reg][idx];
-          fronts[reg][idx]=fronts[reg][fronts[reg].length-1];
-          fronts[reg].pop();
-          if(grid[r][c]===-1){ chosen=[r,c]; break; }
-        }
-        if(!chosen) return null;
-        const [rr,cc]=chosen;
-        grid[rr][cc]=reg;
-        cur[reg]+=1;
-        addNeighbors(reg,rr,cc);
+      grid[reg][sol[reg]] = reg;
+    }
+
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    const frontier = [];
+    function pushNeighbors(reg,r,c){
+      for(const [dr,dc] of dirs){
+        const nr=r+dr, nc=c+dc;
+        if(nr<0||nr>=N||nc<0||nc>=N) continue;
+        if(grid[nr][nc] !== -1) continue;
+        frontier.push([reg,nr,nc]);
       }
     }
-  }
-
-  // ---- 主生長：用「缺口比例」挑區塊，避免小區塊/中區塊餓死 ----
-  let guard=0;
-  while(assignedCount() < total){
-    guard++; if(guard>90000) return null;
-
-    const candidates=[];
     for(let reg=0; reg<N; reg++){
-      if(cur[reg] < sizes[reg] && fronts[reg].length>0) candidates.push(reg);
+      pushNeighbors(reg, reg, sol[reg]);
     }
-    if(!candidates.length) return null;
 
-    // ✅ 關鍵修正 2：用缺口比例排序（越缺越優先），更不會死鎖
-    candidates.sort((a,b)=>{
-      const ra = (sizes[a]-cur[a]) / sizes[a];
-      const rb = (sizes[b]-cur[b]) / sizes[b];
-      return rb - ra;
-    });
+    let unassigned = N*N - N;
+    let guard = 0;
+    while(unassigned > 0){
+      guard++; if(guard > 250000) break;
 
-    const pickBand = Math.min(candidates.length, 5);
-    const reg = candidates[randInt(rng,0,pickBand)];
+      const idx = randInt(rng, 0, frontier.length);
+      const [reg,r,c] = frontier[idx];
+      frontier[idx] = frontier[frontier.length-1];
+      frontier.pop();
 
-    // snake-ish：偏用尾端讓形狀更刁鑽
-    let chosen=null;
-    for(let t=0; t<32 && fronts[reg].length; t++){
-      const useEnd = rng() < 0.70;
-      const idx = useEnd ? fronts[reg].length-1 : randInt(rng,0,fronts[reg].length);
-      const [r,c]=fronts[reg][idx];
-      fronts[reg][idx]=fronts[reg][fronts[reg].length-1];
-      fronts[reg].pop();
-      if(grid[r][c]===-1){ chosen=[r,c]; break; }
+      if(grid[r][c] !== -1) continue;
+      grid[r][c] = reg;
+      unassigned--;
+      pushNeighbors(reg,r,c);
+
+      // rescue if frontier drained unexpectedly (rare)
+      if(frontier.length === 0 && unassigned > 0){
+        for(let rr=0; rr<N; rr++){
+          for(let cc=0; cc<N; cc++){
+            if(grid[rr][cc] !== -1) continue;
+            let picked = -1;
+            for(const [dr,dc] of dirs){
+              const nr=rr+dr, nc=cc+dc;
+              if(nr<0||nr>=N||nc<0||nc>=N) continue;
+              if(grid[nr][nc] !== -1){ picked = grid[nr][nc]; break; }
+            }
+            if(picked !== -1){
+              grid[rr][cc] = picked;
+              unassigned--;
+              pushNeighbors(picked, rr, cc);
+            }
+          }
+        }
+      }
     }
-    if(!chosen) continue;
 
-    const [rr,cc]=chosen;
-    grid[rr][cc]=reg;
-    cur[reg]+=1;
-    addNeighbors(reg,rr,cc);
+    // Ensure none left -1
+    for(let r=0;r<N;r++) for(let c=0;c<N;c++){
+      if(grid[r][c] === -1){
+        // absolute fallback: assign to nearest seed by row
+        grid[r][c] = r;
+      }
+    }
+    return grid;
   }
 
-  // 檢查每區是否達標
-  for(let reg=0; reg<N; reg++){
-    if(cur[reg] !== sizes[reg]) return null;
+  /* Optional: make 0~2 regions "small-ish" (2~3 cells) by transferring extra cells to neighbors */
+  function shrinkSomeRegions(grid, sol){
+    const dirs = [[1,0],[-1,0],[0,1],[0,-1]];
+    const smallCount = randInt(rng, 0, 3); // 0~2
+    const regs = shuffle(rng, Array.from({length:N},(_,i)=>i)).slice(0, smallCount);
+
+    // helper: list cells of a region
+    function regionCells(reg){
+      const out=[];
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]===reg) out.push([r,c]);
+      return out;
+    }
+
+    for(const reg of regs){
+      const target = (rng() < 0.5) ? 2 : 3;
+      const all = regionCells(reg);
+      if(all.length <= target) continue;
+
+      // BFS from seed cell to keep 'target' cells connected
+      const sr = reg, sc = sol[reg];
+      const q = [[sr, sc]];
+      const seen = new Set([`${sr},${sc}`]);
+      const keep = [];
+      while(q.length && keep.length < target){
+        const [r,c] = q.shift();
+        if(grid[r][c] !== reg) continue;
+        keep.push([r,c]);
+        for(const [dr,dc] of dirs){
+          const nr=r+dr, nc=c+dc;
+          if(nr<0||nr>=N||nc<0||nc>=N) continue;
+          const key=`${nr},${nc}`;
+          if(seen.has(key)) continue;
+          if(grid[nr][nc]===reg){
+            seen.add(key);
+            q.push([nr,nc]);
+          }
+        }
+      }
+      const keepSet = new Set(keep.map(([r,c])=>`${r},${c}`));
+
+      // transfer other cells to neighboring regions
+      for(const [r,c] of all){
+        if(keepSet.has(`${r},${c}`)) continue;
+
+        const neighborRegs = [];
+        for(const [dr,dc] of dirs){
+          const nr=r+dr, nc=c+dc;
+          if(nr<0||nr>=N||nc<0||nc>=N) continue;
+          const other = grid[nr][nc];
+          if(other !== reg) neighborRegs.push(other);
+        }
+        if(neighborRegs.length){
+          grid[r][c] = neighborRegs[randInt(rng,0,neighborRegs.length)];
+        }
+      }
+    }
+    return grid;
   }
-  return grid;
-}
 
-
+  /* ---------- Colors ---------- */
   function buildColors(){
     const golden = 137.508;
     regionColors = Array.from({length:N}, (_,i)=>{
@@ -533,6 +561,7 @@
     });
   }
 
+  /* ---------- Solver: count solutions up to maxSolutions ---------- */
   function countSolutions(maxSolutions=2){
     let count=0;
     const colUsed=Array(N).fill(false);
@@ -542,23 +571,59 @@
     function dfs(r){
       if(count>=maxSolutions) return;
       if(r===N){ count++; return; }
-      for(let c=0;c<N;c++){
-        const reg=regionGrid[r][c];
+
+      // candidate columns random order to diversify
+      const cols = shuffle(rng, Array.from({length:N},(_,i)=>i));
+      for(const c of cols){
+        const reg = regionGrid[r][c];
         if(colUsed[c]) continue;
         if(regUsed[reg]) continue;
+
         if(r>0){
           const pc=placedCol[r-1];
-          if(pc!==-1 && Math.abs(pc-c)<=1) continue;
+          if(pc!==-1 && Math.abs(pc-c)<=1) continue; // adjacency constraint with previous row
         }
+        // also check adjacency with earlier rows (rare but safe)
+        for(let rr=0; rr<r-1; rr++){
+          const cc = placedCol[rr];
+          if(cc!==-1 && isAdj(rr,cc,r,c)) { gotoNext = true; }
+        }
+
         colUsed[c]=true; regUsed[reg]=true; placedCol[r]=c;
         dfs(r+1);
         colUsed[c]=false; regUsed[reg]=false; placedCol[r]=-1;
       }
     }
-    dfs(0);
+
+    // fix: adjacency check loop uses a flag
+    function dfs2(r){
+      if(count>=maxSolutions) return;
+      if(r===N){ count++; return; }
+
+      const cols = shuffle(rng, Array.from({length:N},(_,i)=>i));
+      for(const c of cols){
+        const reg = regionGrid[r][c];
+        if(colUsed[c]) continue;
+        if(regUsed[reg]) continue;
+
+        let ok = true;
+        for(let rr=0; rr<r; rr++){
+          const cc = placedCol[rr];
+          if(cc!==-1 && isAdj(rr,cc,r,c)){ ok=false; break; }
+        }
+        if(!ok) continue;
+
+        colUsed[c]=true; regUsed[reg]=true; placedCol[r]=c;
+        dfs2(r+1);
+        colUsed[c]=false; regUsed[reg]=false; placedCol[r]=-1;
+      }
+    }
+
+    dfs2(0);
     return count;
   }
 
+  /* ---------- Board ---------- */
   function buildBoard(){
     boardEl.innerHTML='';
     boardEl.style.gridTemplateColumns = `repeat(${N}, var(--cell))`;
@@ -571,7 +636,7 @@
         const d=document.createElement('div');
         d.className='cell';
 
-        // 圓角只給最外層四格
+        // outer corners radius
         if (r === 0 && c === 0) d.style.borderTopLeftRadius = '14px';
         if (r === 0 && c === N - 1) d.style.borderTopRightRadius = '14px';
         if (r === N - 1 && c === 0) d.style.borderBottomLeftRadius = '14px';
@@ -588,7 +653,7 @@
   }
 
   function cycleCell(r,c){
-    cellState[r][c] = (cellState[r][c] + 1) % 3;
+    cellState[r][c] = (cellState[r][c] + 1) % 3; // empty -> X -> Queen -> empty
     updateUI();
   }
 
@@ -623,16 +688,18 @@
   }
 
   function updateUI(){
+    // clear marks
     for(let r=0;r<N;r++){
       for(let c=0;c<N;c++){
         const d=cells[r][c];
+        if(!d) continue;
         d.classList.remove('conflict');
-        d.childNodes.forEach(node=>{
-          if(node.nodeType===Node.TEXT_NODE) d.removeChild(node);
-        });
+        // remove all text nodes (X/👑)
+        while(d.firstChild) d.removeChild(d.firstChild);
       }
     }
 
+    // draw X / 👑
     for(let r=0;r<N;r++){
       for(let c=0;c<N;c++){
         if(cellState[r][c]===1) cells[r][c].appendChild(document.createTextNode('X'));
@@ -666,31 +733,29 @@
     setStatus('', '-');
   }
 
-  function confetti(){
-    confettiEl.innerHTML='';
-    const colors = ['#60a5fa','#34d399','#fbbf24','#f472b6','#a78bfa','#fb7185'];
-    for(let i=0;i<24;i++){
-      const p=document.createElement('i');
-      p.style.left = (Math.random()*100)+'vw';
-      p.style.top = (-10 - Math.random()*20)+'px';
-      p.style.background = colors[Math.floor(Math.random()*colors.length)];
-      p.style.animationDelay = (Math.random()*120)+'ms';
-      confettiEl.appendChild(p);
-    }
-    window.setTimeout(()=>confettiEl.innerHTML='', 1200);
-  }
-
   function checkWin(){
     const queens=queenPositions();
     const bad=computeConflicts();
 
-    if(queens.length!==N){ setStatus('bad',`Need ${N}`); toast(`👑數量不對（${queens.length}/${N}）`); return; }
-    if(bad.size>0){ setStatus('bad','Conflict'); toast('有衝突（紅框處）'); return; }
+    if(queens.length!==N){
+      setStatus('bad',`Need ${N}`);
+      toast(`👑數量不對（${queens.length}/${N}）`);
+      return;
+    }
+    if(bad.size>0){
+      setStatus('bad','Conflict');
+      toast('有衝突（紅框處）');
+      return;
+    }
 
     const row=Array(N).fill(0), col=Array(N).fill(0), reg=Array(N).fill(0);
     for(const [r,c] of queens){ row[r]++; col[c]++; reg[regionGrid[r][c]]++; }
     for(let i=0;i<N;i++){
-      if(row[i]!==1 || col[i]!==1 || reg[i]!==1){ setStatus('bad','Not exact'); toast('行/列/區域需恰好 1 個 👑'); return; }
+      if(row[i]!==1 || col[i]!==1 || reg[i]!==1){
+        setStatus('bad','Not exact');
+        toast('行/列/區域需恰好 1 個 👑');
+        return;
+      }
     }
 
     setStatus('ok','Solved!');
@@ -705,6 +770,7 @@
     setStatus('ok','Revealed');
   }
 
+  /* ---------- Seed / URL ---------- */
   function getSeedFromUrl(){
     const u = new URL(window.location.href);
     const s = u.searchParams.get('seed');
@@ -738,8 +804,10 @@
     catch{ toast('複製失敗（瀏覽器限制）'); }
   }
 
+  /* ---------- Generate puzzle ---------- */
   function genPuzzle({forcedSeed=null}={}){
     setStatus('', 'Generating…');
+    uniqText.textContent = '-';
 
     N = parseInt(sizeSel.value, 10);
     nEl.textContent = String(N);
@@ -750,38 +818,74 @@
 
     buildColors();
 
-    // 無灰格 + 唯一解 + 刁鑽區域 => 比原本更難生成，嘗試次數拉高比較穩
-    for(let attempt=0; attempt<6000; attempt++){
+    // Always build a board quickly to avoid "blank feeling"
+    // (will be replaced once a puzzle candidate found)
+    if(!regionGrid.length || regionGrid.length!==N){
+      regionGrid = Array.from({length:N}, (_,r)=>Array.from({length:N},()=>r));
+      solution = Array.from({length:N}, ()=>0);
+      initCellState();
+      buildBoard();
+      updateUI();
+    }
+
+    let bestFallback = null;
+
+    // Phase A: try to find UNIQUE
+    for(let attempt=0; attempt<2200; attempt++){
       const sol = genBaseSolutionOnlyNoAdj();
       if(!sol) continue;
 
-      const reg = buildSparseRegionsFromSolution(sol);
-      if(!reg) continue;
+      let grid = buildFullRegionsFromSolution(sol);
+      grid = shrinkSomeRegions(grid, sol);
 
-      regionGrid = reg;
-
+      regionGrid = grid;
       const num = countSolutions(2);
-      if(num !== 1) continue;
 
-      solution = sol;
+      if(num === 1){
+        solution = sol;
+        initCellState();
+        buildBoard();
+        updateUI();
+        setStatus('', '-');
+        uniqText.textContent = 'Yes';
+        hintLine.textContent = '✅ Unique puzzle';
+        return true;
+      }
+
+      // keep a playable fallback (first candidate)
+      if(!bestFallback){
+        bestFallback = {sol, grid, num};
+      }
+    }
+
+    // Phase B: fallback - show a valid puzzle even if not unique (still playable)
+    if(bestFallback){
+      regionGrid = bestFallback.grid;
+      solution = bestFallback.sol;
       initCellState();
       buildBoard();
       updateUI();
       setStatus('', '-');
+      uniqText.textContent = 'No';
+      hintLine.textContent = '⚠️ 這題可能不只一解（可按 New 重抽）';
+      toast('未找到唯一解，已提供可玩題目（按 New 可再抽）');
       return true;
     }
+
+    // Hard failure (should be extremely rare)
     setStatus('bad','Failed');
+    uniqText.textContent = '-';
     toast('生成失敗，請再按一次 New');
     return false;
   }
 
+  /* ---------- Events ---------- */
   newBtn.addEventListener('click', ()=>{ removeSeedInUrl(); genPuzzle(); });
   clearBtn.addEventListener('click', ()=>{ clearAll(); toast('已清空'); });
   checkBtn.addEventListener('click', checkWin);
   solveBtn.addEventListener('click', ()=>{ reveal(); toast('顯示解'); });
 
   shareBtn.addEventListener('click', ()=>{ setSeedInUrl(seed); copyLink(); });
-
   dailyBtn.addEventListener('click', ()=>{
     const ds = dailySeed();
     setSeedInUrl(ds);
@@ -800,6 +904,7 @@
     if(e.key==='k' || e.key==='K'){ checkWin(); }
   });
 
+  // Boot
   const urlSeed = getSeedFromUrl();
   if(urlSeed !== null) genPuzzle({forcedSeed: urlSeed});
   else genPuzzle();

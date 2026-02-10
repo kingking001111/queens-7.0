@@ -400,101 +400,128 @@
 
   // ✅ 全填滿、無灰格：仍然只有 N 個區域，且「偶爾」有 0~2 個小區域（2~3 格）
   function buildSparseRegionsFromSolution(sol){
-    const grid = Array.from({length:N}, ()=>Array(N).fill(-1));
+    function buildSparseRegionsFromSolution(sol){
+  const grid = Array.from({length:N}, ()=>Array(N).fill(-1));
 
-    // 目標：sizes 總和 = N*N
-    const sizes = Array(N).fill(0);
-    const ids = shuffle(rng, Array.from({length:N},(_,i)=>i));
+  // ---- sizes 總和 = N*N，且偶爾 0~2 個小區域(2~3格) ----
+  const sizes = Array(N).fill(0);
+  const ids = shuffle(rng, Array.from({length:N},(_,i)=>i));
 
-    // 0~2 個小區域（2 或 3 格）
-    const smallCount = randInt(rng, 0, 3); // 0,1,2
-    let smallSum = 0;
-    for(let i=0;i<smallCount;i++){
-      const id = ids[i];
-      sizes[id] = (rng() < 0.5) ? 2 : 3;
-      smallSum += sizes[id];
-    }
-
-    // 其他區域平均分配填滿
-    const remainRegions = N - smallCount;
-    let remainingCells = N*N - smallSum;
-
-    const base = Math.floor(remainingCells / remainRegions);
-    let extra = remainingCells - base * remainRegions;
-
-    for(let i=smallCount;i<N;i++){
-      const id = ids[i];
-      sizes[id] = base + (extra > 0 ? 1 : 0);
-      if(extra > 0) extra--;
-    }
-
-    // 每個區域先放入「解答格」當種子
-    for(let reg=0; reg<N; reg++){
-      grid[reg][sol[reg]] = reg;
-    }
-
-    // frontier 成長：保持連通 + 形狀更刁鑽（偏蛇形）
-    const fronts = Array.from({length:N}, ()=>[]);
-    function addNeighbors(reg,r,c){
-      const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
-      for(const [dr,dc] of dirs){
-        const nr=r+dr, nc=c+dc;
-        if(nr<0||nr>=N||nc<0||nc>=N) continue;
-        if(grid[nr][nc]!==-1) continue;
-        fronts[reg].push([nr,nc]);
-      }
-    }
-    for(let reg=0; reg<N; reg++) addNeighbors(reg, reg, sol[reg]);
-
-    const cur = Array(N).fill(1);
-    const total = N*N;
-
-    function assignedCount(){
-      let cnt=0;
-      for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]!==-1) cnt++;
-      return cnt;
-    }
-
-    let guard=0;
-    while(assignedCount() < total){
-      guard++; if(guard>65000) return null;
-
-      // 還沒長滿且有 frontier 的區域
-      const candidates=[];
-      for(let reg=0; reg<N; reg++){
-        if(cur[reg] < sizes[reg] && fronts[reg].length>0) candidates.push(reg);
-      }
-      if(!candidates.length) return null;
-
-      // 先挑缺口大的（但保留一點隨機）
-      candidates.sort((a,b)=> (sizes[b]-cur[b])-(sizes[a]-cur[a]));
-      const pickBand = Math.min(candidates.length, 4);
-      const reg = candidates[randInt(rng,0,pickBand)];
-
-      // 偏蛇形：多用尾端，形狀更尖更刁鑽
-      let chosen=null;
-      for(let t=0; t<26 && fronts[reg].length; t++){
-        const useEnd = rng() < 0.70;
-        const idx = useEnd ? fronts[reg].length-1 : randInt(rng,0,fronts[reg].length);
-        const [r,c]=fronts[reg][idx];
-        fronts[reg][idx]=fronts[reg][fronts[reg].length-1];
-        fronts[reg].pop();
-        if(grid[r][c]===-1){ chosen=[r,c]; break; }
-      }
-      if(!chosen) continue;
-
-      const [rr,cc]=chosen;
-      grid[rr][cc]=reg;
-      cur[reg]+=1;
-      addNeighbors(reg,rr,cc);
-    }
-
-    // 確認每區域都達標（避免 rare bug）
-    for(let reg=0; reg<N; reg++){
-      if(cur[reg] !== sizes[reg]) return null;
-    }
-    return grid;
+  const smallCount = randInt(rng, 0, 3); // 0~2
+  let smallSum = 0;
+  for(let i=0;i<smallCount;i++){
+    const id = ids[i];
+    sizes[id] = (rng() < 0.5) ? 2 : 3;
+    smallSum += sizes[id];
   }
+
+  const remainRegions = N - smallCount;
+  let remainingCells = N*N - smallSum;
+
+  const base = Math.floor(remainingCells / remainRegions);
+  let extra = remainingCells - base * remainRegions;
+
+  for(let i=smallCount;i<N;i++){
+    const id = ids[i];
+    sizes[id] = base + (extra > 0 ? 1 : 0);
+    if(extra > 0) extra--;
+  }
+
+  // ---- seed：每個區域先放解答格 ----
+  for(let reg=0; reg<N; reg++){
+    grid[reg][sol[reg]] = reg;
+  }
+
+  // ---- frontier ----
+  const fronts = Array.from({length:N}, ()=>[]);
+  function addNeighbors(reg,r,c){
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
+    for(const [dr,dc] of dirs){
+      const nr=r+dr, nc=c+dc;
+      if(nr<0||nr>=N||nc<0||nc>=N) continue;
+      if(grid[nr][nc]!==-1) continue;
+      fronts[reg].push([nr,nc]);
+    }
+  }
+  for(let reg=0; reg<N; reg++) addNeighbors(reg, reg, sol[reg]);
+
+  const cur = Array(N).fill(1);
+  const total = N*N;
+
+  function assignedCount(){
+    let cnt=0;
+    for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]!==-1) cnt++;
+    return cnt;
+  }
+
+  // ✅ 關鍵修正 1：先保護小區塊（至少先長 1 格），避免被大區塊封死
+  for(let pass=0; pass<2; pass++){
+    for(let reg=0; reg<N; reg++){
+      if(cur[reg] >= sizes[reg]) continue;
+      if(sizes[reg] <= 3){ // 小區塊
+        let chosen=null;
+        for(let t=0; t<30 && fronts[reg].length; t++){
+          const idx = randInt(rng,0,fronts[reg].length);
+          const [r,c]=fronts[reg][idx];
+          fronts[reg][idx]=fronts[reg][fronts[reg].length-1];
+          fronts[reg].pop();
+          if(grid[r][c]===-1){ chosen=[r,c]; break; }
+        }
+        if(!chosen) return null;
+        const [rr,cc]=chosen;
+        grid[rr][cc]=reg;
+        cur[reg]+=1;
+        addNeighbors(reg,rr,cc);
+      }
+    }
+  }
+
+  // ---- 主生長：用「缺口比例」挑區塊，避免小區塊/中區塊餓死 ----
+  let guard=0;
+  while(assignedCount() < total){
+    guard++; if(guard>90000) return null;
+
+    const candidates=[];
+    for(let reg=0; reg<N; reg++){
+      if(cur[reg] < sizes[reg] && fronts[reg].length>0) candidates.push(reg);
+    }
+    if(!candidates.length) return null;
+
+    // ✅ 關鍵修正 2：用缺口比例排序（越缺越優先），更不會死鎖
+    candidates.sort((a,b)=>{
+      const ra = (sizes[a]-cur[a]) / sizes[a];
+      const rb = (sizes[b]-cur[b]) / sizes[b];
+      return rb - ra;
+    });
+
+    const pickBand = Math.min(candidates.length, 5);
+    const reg = candidates[randInt(rng,0,pickBand)];
+
+    // snake-ish：偏用尾端讓形狀更刁鑽
+    let chosen=null;
+    for(let t=0; t<32 && fronts[reg].length; t++){
+      const useEnd = rng() < 0.70;
+      const idx = useEnd ? fronts[reg].length-1 : randInt(rng,0,fronts[reg].length);
+      const [r,c]=fronts[reg][idx];
+      fronts[reg][idx]=fronts[reg][fronts[reg].length-1];
+      fronts[reg].pop();
+      if(grid[r][c]===-1){ chosen=[r,c]; break; }
+    }
+    if(!chosen) continue;
+
+    const [rr,cc]=chosen;
+    grid[rr][cc]=reg;
+    cur[reg]+=1;
+    addNeighbors(reg,rr,cc);
+  }
+
+  // 檢查每區是否達標
+  for(let reg=0; reg<N; reg++){
+    if(cur[reg] !== sizes[reg]) return null;
+  }
+  return grid;
+}
+
 
   function buildColors(){
     const golden = 137.508;
@@ -724,7 +751,7 @@
     buildColors();
 
     // 無灰格 + 唯一解 + 刁鑽區域 => 比原本更難生成，嘗試次數拉高比較穩
-    for(let attempt=0; attempt<2600; attempt++){
+    for(let attempt=0; attempt<6000; attempt++){
       const sol = genBaseSolutionOnlyNoAdj();
       if(!sol) continue;
 

@@ -74,7 +74,6 @@
       padding: 12px 14px;
     }
 
-    /* Buttons */
     .btn{
       border: 1px solid var(--border);
       background: rgba(255,255,255,.06);
@@ -99,7 +98,6 @@
       color: #ff6b6b;
     }
 
-    /* ✅ 深色下拉選單（你要的） */
     select{
       appearance:none;
       border: 1px solid var(--border);
@@ -137,27 +135,21 @@
 
     .boardWrap{ padding: 14px; display:flex; justify-content:center; }
 
-  .board{
-  display:grid;
-  gap: 0;
-  padding: 0;
-  border-radius: 16px;
-  border: 1px solid rgba(255,255,255,.14);
-
-  /* ✅ 更像 queens-5.0 的質感深色底 */
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.06), rgba(0,0,0,.26)),
-    rgba(0,0,0,.28);
-
-  box-shadow:
-    0 10px 26px rgba(0,0,0,.45),
-    inset 0 1px 0 rgba(255,255,255,.10),
-    inset 0 -1px 0 rgba(0,0,0,.35);
-
-  overflow:hidden;
-}
-
-
+    .board{
+      display:grid;
+      gap: 0;
+      padding: 0;
+      border-radius: 16px;
+      border: 1px solid rgba(255,255,255,.14);
+      background:
+        linear-gradient(180deg, rgba(255,255,255,.06), rgba(0,0,0,.26)),
+        rgba(0,0,0,.28);
+      box-shadow:
+        0 10px 26px rgba(0,0,0,.45),
+        inset 0 1px 0 rgba(255,255,255,.10),
+        inset 0 -1px 0 rgba(0,0,0,.35);
+      overflow:hidden;
+    }
 
     .cell{
       width: var(--cell);
@@ -170,12 +162,10 @@
       user-select:none;
       transition: transform .06s ease, filter .15s ease;
       background: rgba(255,255,255,.04);
-
-      box-shadow: inset 0 0 0 1.6px rgba(255,255,255,.20); /* ✅ 格線 */
+      box-shadow: inset 0 0 0 1.6px rgba(255,255,255,.20);
     }
     .cell:hover{ filter: brightness(1.04); }
     .cell:active{ transform: scale(.985); }
-    .cell.grey{ background: rgba(255,255,255,.07); }
     .cell.conflict{
       outline: 3px solid rgba(255,77,77,.85);
       outline-offset: -3px;
@@ -234,7 +224,7 @@
     <div class="top">
       <div class="brand">
         <h1 class="title">Queens <span class="pill">Unique Puzzle</span></h1>
-        <p class="subtitle">點一下放 <b>X</b>、點兩下放 <b>👑</b>、再點清空。灰色格也能做筆記，但過關只認有色格的 👑。</p>
+        <p class="subtitle">點一下放 <b>X</b>、點兩下放 <b>👑</b>、再點清空。棋盤全為色塊（無灰格）。</p>
       </div>
       <div class="split">
         <button class="btn ghost" id="shareBtn" title="複製同一題的連結">Share</button>
@@ -247,7 +237,7 @@
         <div class="cardHeader">
           <div class="left">
             <h2>Play</h2>
-            <p>每題保證唯一解。灰色 👑 會標紅提醒（不算過關）。</p>
+            <p>每題保證唯一解。紅框只在真正違規時出現。</p>
           </div>
           <div class="split">
             <select id="size">
@@ -288,7 +278,6 @@
           <p class="rule">目標：每行、每列、每個<strong>色塊區域</strong>恰好 1 個 <strong>👑</strong>。</p>
           <p class="rule">限制：任何兩個 <strong>👑</strong> 不能相鄰（包含斜對角）。</p>
           <p class="rule">操作：點一下放 X，點兩下放 👑，再點清空。</p>
-          <p class="rule">提示：灰色格可做推理，但<strong>灰色👑不算過關</strong>（會標紅）。</p>
           <div style="height:10px"></div>
           <p class="rule mono">👑座標：<span id="posText"></span></p>
           <div style="height:10px"></div>
@@ -344,7 +333,7 @@
   let seed = 0;
   let rng = Math.random;
 
-  let regionGrid = [];    // -1 grey, 0..N-1 colored region
+  let regionGrid = [];    // 0..N-1 (no grey)
   let cellState = [];     // 0 empty, 1 X, 2 Queen
   let cells = [];
   let regionColors = [];
@@ -401,7 +390,7 @@
       return false;
     }
 
-    for(let tries=0; tries<320; tries++){
+    for(let tries=0; tries<360; tries++){
       usedCols.clear();
       state.fill(-1);
       if(backtrack(0)) return state.slice();
@@ -409,27 +398,42 @@
     return null;
   }
 
+  // ✅ 全填滿、無灰格：仍然只有 N 個區域，且「偶爾」有 0~2 個小區域（2~3 格）
   function buildSparseRegionsFromSolution(sol){
     const grid = Array.from({length:N}, ()=>Array(N).fill(-1));
 
-// 原本：大多數 4 格，少數 5 格
-const k = randInt(rng, 0, N + 1);
-const sizes = Array(N).fill(4);
-const ids = shuffle(rng, Array.from({length:N}, (_,i)=>i));
-for (let i=0;i<k;i++) sizes[ids[i]] = 5;
+    // 目標：sizes 總和 = N*N
+    const sizes = Array(N).fill(0);
+    const ids = shuffle(rng, Array.from({length:N},(_,i)=>i));
 
-// ✅ 新增：每題再挑 0~2 個區域，縮小成 2~3 格（少量即可，多了會太像「被迫解」）
-const smallCount = randInt(rng, 1, 3); // 1~2：每題至少 1 個小色塊
-for (let s = 0; s < smallCount; s++){
-  const id = ids[(k + s) % N];          // 用同一個 ids，避免重複挑到
-  sizes[id] = (rng() < 0.5) ? 2 : 3;    // 2 或 3 格
-}
+    // 0~2 個小區域（2 或 3 格）
+    const smallCount = randInt(rng, 0, 3); // 0,1,2
+    let smallSum = 0;
+    for(let i=0;i<smallCount;i++){
+      const id = ids[i];
+      sizes[id] = (rng() < 0.5) ? 2 : 3;
+      smallSum += sizes[id];
+    }
 
+    // 其他區域平均分配填滿
+    const remainRegions = N - smallCount;
+    let remainingCells = N*N - smallSum;
 
+    const base = Math.floor(remainingCells / remainRegions);
+    let extra = remainingCells - base * remainRegions;
+
+    for(let i=smallCount;i<N;i++){
+      const id = ids[i];
+      sizes[id] = base + (extra > 0 ? 1 : 0);
+      if(extra > 0) extra--;
+    }
+
+    // 每個區域先放入「解答格」當種子
     for(let reg=0; reg<N; reg++){
       grid[reg][sol[reg]] = reg;
     }
 
+    // frontier 成長：保持連通 + 形狀更刁鑽（偏蛇形）
     const fronts = Array.from({length:N}, ()=>[]);
     function addNeighbors(reg,r,c){
       const dirs=[[1,0],[-1,0],[0,1],[0,-1]];
@@ -443,27 +447,35 @@ for (let s = 0; s < smallCount; s++){
     for(let reg=0; reg<N; reg++) addNeighbors(reg, reg, sol[reg]);
 
     const cur = Array(N).fill(1);
+    const total = N*N;
+
+    function assignedCount(){
+      let cnt=0;
+      for(let r=0;r<N;r++) for(let c=0;c<N;c++) if(grid[r][c]!==-1) cnt++;
+      return cnt;
+    }
+
     let guard=0;
-    while(true){
-      guard++; if(guard>25000) return null;
+    while(assignedCount() < total){
+      guard++; if(guard>65000) return null;
 
-      let done=true;
-      for(let reg=0; reg<N; reg++){ if(cur[reg]<sizes[reg]){ done=false; break; } }
-      if(done) break;
-
+      // 還沒長滿且有 frontier 的區域
       const candidates=[];
       for(let reg=0; reg<N; reg++){
-        if(cur[reg]<sizes[reg] && fronts[reg].length>0) candidates.push(reg);
+        if(cur[reg] < sizes[reg] && fronts[reg].length>0) candidates.push(reg);
       }
       if(!candidates.length) return null;
 
+      // 先挑缺口大的（但保留一點隨機）
       candidates.sort((a,b)=> (sizes[b]-cur[b])-(sizes[a]-cur[a]));
-      const pickBand = Math.min(candidates.length, 3);
+      const pickBand = Math.min(candidates.length, 4);
       const reg = candidates[randInt(rng,0,pickBand)];
 
+      // 偏蛇形：多用尾端，形狀更尖更刁鑽
       let chosen=null;
-      for(let t=0; t<14 && fronts[reg].length; t++){
-        const idx=randInt(rng,0,fronts[reg].length);
+      for(let t=0; t<26 && fronts[reg].length; t++){
+        const useEnd = rng() < 0.70;
+        const idx = useEnd ? fronts[reg].length-1 : randInt(rng,0,fronts[reg].length);
         const [r,c]=fronts[reg][idx];
         fronts[reg][idx]=fronts[reg][fronts[reg].length-1];
         fronts[reg].pop();
@@ -476,10 +488,14 @@ for (let s = 0; s < smallCount; s++){
       cur[reg]+=1;
       addNeighbors(reg,rr,cc);
     }
+
+    // 確認每區域都達標（避免 rare bug）
+    for(let reg=0; reg<N; reg++){
+      if(cur[reg] !== sizes[reg]) return null;
+    }
     return grid;
   }
 
-  /* ✅ 配色更分散：黃金角 + 交錯亮度 */
   function buildColors(){
     const golden = 137.508;
     regionColors = Array.from({length:N}, (_,i)=>{
@@ -501,7 +517,6 @@ for (let s = 0; s < smallCount; s++){
       if(r===N){ count++; return; }
       for(let c=0;c<N;c++){
         const reg=regionGrid[r][c];
-        if(reg===-1) continue;
         if(colUsed[c]) continue;
         if(regUsed[reg]) continue;
         if(r>0){
@@ -529,18 +544,15 @@ for (let s = 0; s < smallCount; s++){
         const d=document.createElement('div');
         d.className='cell';
 
-        // ✅ 圓角只給最外層四格
-    if (r === 0 && c === 0) d.style.borderTopLeftRadius = '14px';
-    if (r === 0 && c === N - 1) d.style.borderTopRightRadius = '14px';
-    if (r === N - 1 && c === 0) d.style.borderBottomLeftRadius = '14px';
-    if (r === N - 1 && c === N - 1) d.style.borderBottomRightRadius = '14px';
-        
+        // 圓角只給最外層四格
+        if (r === 0 && c === 0) d.style.borderTopLeftRadius = '14px';
+        if (r === 0 && c === N - 1) d.style.borderTopRightRadius = '14px';
+        if (r === N - 1 && c === 0) d.style.borderBottomLeftRadius = '14px';
+        if (r === N - 1 && c === N - 1) d.style.borderBottomRightRadius = '14px';
+
         const reg=regionGrid[r][c];
-        if(reg===-1){
-          d.classList.add('grey');
-        } else {
-          d.style.background = regionColors[reg];
-        }
+        d.style.background = regionColors[reg];
+
         d.addEventListener('click', ()=>cycleCell(r,c));
         boardEl.appendChild(d);
         cells[r][c]=d;
@@ -563,14 +575,12 @@ for (let s = 0; s < smallCount; s++){
 
     for(const [r,c] of queens){
       rowCount[r]++; colCount[c]++;
-      const reg=regionGrid[r][c];
-      if(reg>=0) regCount[reg]++;
+      regCount[regionGrid[r][c]]++;
     }
 
     for(const [r,c] of queens){
-      const reg=regionGrid[r][c];
       if(rowCount[r]>1 || colCount[c]>1) bad.add(`${r},${c}`);
-      if(reg>=0 && regCount[reg]>1) bad.add(`${r},${c}`);
+      if(regCount[regionGrid[r][c]]>1) bad.add(`${r},${c}`);
     }
 
     for(let i=0;i<queens.length;i++){
@@ -648,9 +658,6 @@ for (let s = 0; s < smallCount; s++){
     const bad=computeConflicts();
 
     if(queens.length!==N){ setStatus('bad',`Need ${N}`); toast(`👑數量不對（${queens.length}/${N}）`); return; }
-    for(const [r,c] of queens){
-      if(regionGrid[r][c]===-1){ setStatus('bad','Grey queen'); toast('灰色格上的 👑 不算過關'); return; }
-    }
     if(bad.size>0){ setStatus('bad','Conflict'); toast('有衝突（紅框處）'); return; }
 
     const row=Array(N).fill(0), col=Array(N).fill(0), reg=Array(N).fill(0);
@@ -716,7 +723,8 @@ for (let s = 0; s < smallCount; s++){
 
     buildColors();
 
-    for(let attempt=0; attempt<1200; attempt++){
+    // 無灰格 + 唯一解 + 刁鑽區域 => 比原本更難生成，嘗試次數拉高比較穩
+    for(let attempt=0; attempt<2600; attempt++){
       const sol = genBaseSolutionOnlyNoAdj();
       if(!sol) continue;
 
